@@ -1,0 +1,14 @@
+database:
+  host: "localhost"
+  port: 5432
+  name: "climate_monitor"
+  user: "climate_user"
+  password: "climate_pass"
+  poolSize: 10
+
+server:
+  port: 8080
+  host: "0.0.0.0"
+  logLevel: "INFO"
+
+weatherApiKey: "your-weather-api-key-here"

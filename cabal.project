@@ -1,0 +1,44 @@
+packages: .
+
+-- Optimization flags
+package climate-monitor
+  optimization: 2
+  ghc-options: -O2 -threaded -rtsopts -with-rtsopts=-N
+
+-- Allow newer versions of dependencies
+allow-newer: 
+  *:base,
+  *:bytestring,
+  *:text,
+  *:time
+
+-- Index state for reproducible builds
+index-state: 2023-12-01T00:00:00Z
+
+-- Documentation
+documentation: True
+doc-index-file: $datadir/doc/index.html
+
+-- Profiling (uncomment for profiling builds)
+-- profiling: True
+-- profiling-detail: all-functions
+
+-- Coverage (uncomment for coverage analysis)
+-- coverage: True
+
+-- Tests
+tests: True
+test-show-details: always
+
+-- Benchmarks
+benchmarks: True
+
+-- Constraints for stable builds
+constraints:
+  base >= 4.16,
+  servant >= 0.19,
+  beam-core >= 0.10,
+  beam-postgres >= 0.5,
+  postgresql-simple >= 0.6,
+  aeson >= 2.0,
+  text >= 2.0

@@ -1,0 +1,134 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  CACHE_VERSION: v1
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: climate_pass
+          POSTGRES_USER: climate_user
+          POSTGRES_DB: climate_monitor
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Nix
+      uses: cachix/install-nix-action@v23
+      with:
+        github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Setup Cachix
+      uses: cachix/cachix-action@v12
+      with:
+        name: climate-monitor
+        authToken: '${{ secrets.CACHIX_AUTH_TOKEN }}'
+
+    - name: Setup Haskell
+      uses: haskell/actions/setup@v2
+      with:
+        ghc-version: '9.4.8'
+        cabal-version: '3.10'
+
+    - name: Cache Cabal packages
+      uses: actions/cache@v3
+      with:
+        path: |
+          ~/.cabal/packages
+          ~/.cabal/store
+          dist-newstyle
+        key: ${{ runner.os }}-cabal-${{ env.CACHE_VERSION }}-${{ hashFiles('**/*.cabal', '**/cabal.project') }}
+        restore-keys: |
+          ${{ runner.os }}-cabal-${{ env.CACHE_VERSION }}-
+
+    - name: Update Cabal package list
+      run: cabal update
+
+    - name: Install dependencies
+      run: cabal build --only-dependencies --enable-tests --enable-benchmarks
+
+    - name: Build project
+      run: cabal build --enable-tests --enable-benchmarks
+
+    - name: Run tests
+      run: cabal test --test-show-details=always
+      env:
+        DATABASE_URL: postgresql://climate_user:climate_pass@localhost:5432/climate_monitor
+
+    - name: Run benchmarks
+      run: cabal bench
+
+    - name: Check code formatting
+      run: |
+        cabal install ormolu
+        find src test app -name "*.hs" | xargs ormolu --mode check
+
+    - name: Run HLint
+      run: |
+        cabal install hlint
+        hlint src test app
+
+    - name: Generate documentation
+      run: cabal haddock --enable-doc-index
+
+    - name: Build Docker image
+      run: docker build -t climate-monitor:${{ github.sha }} .
+
+    - name: Run integration tests
+      run: |
+        docker-compose -f docker-compose.test.yml up -d
+        sleep 30
+        # Add integration test commands here
+        docker-compose -f docker-compose.test.yml down
+
+  deploy:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Login to Container Registry
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Build and push Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        push: true
+        tags: |
+          ghcr.io/${{ github.repository }}:latest
+          ghcr.io/${{ github.repository }}:${{ github.sha }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    - name: Deploy to staging
+      run: |
+        echo "Deploying to staging environment..."
+        # Add deployment commands here
